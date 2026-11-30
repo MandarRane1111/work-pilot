@@ -8,38 +8,46 @@ import Topbar from "./Topbar";
 
 import "./layout.css";
 
-function AppLayout() {
+function AppLayout({ pilot }) {
   const [collapsed, setCollapsed] = useState(false);
-
   const location = useLocation();
 
-  const toggleSidebar = () => {
-    setCollapsed((previous) => !previous);
+  const pageTitles = {
+    "/overview": "Overview",
+    "/attendance": "Attendance",
+    "/analytics": "Analytics",
+    "/goals": "Goals",
+    "/settings": "Settings",
   };
+
+  const currentPage = pageTitles[location.pathname] || "Overview";
 
   return (
     <div className="app-shell">
 
       <Sidebar
         collapsed={collapsed}
-        onToggle={toggleSidebar}
+        onToggle={() => setCollapsed((value) => !value)}
+        settings={pilot.settings}
+        onLogout={pilot.logout}
       />
 
       <div className="app-main">
 
-        <Topbar />
+        <Topbar
+          settings={pilot.settings}
+          currentPage={currentPage}
+          now={pilot.now}
+        />
 
         <motion.main
           key={location.pathname}
           className="app-content"
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{
-            duration: 0.22,
-            ease: "easeOut",
-          }}
+          transition={{ duration: 0.22, ease: "easeOut" }}
         >
-          <Outlet />
+          <Outlet context={pilot} />
         </motion.main>
 
       </div>

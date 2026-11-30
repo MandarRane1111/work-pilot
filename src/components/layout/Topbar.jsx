@@ -1,32 +1,34 @@
 
-import { CalendarDays, ChevronRight } from "lucide-react";
-import { useLocation } from "react-router-dom";
+import {
+  CalendarDays,
+  ChevronRight,
+} from "lucide-react";
 
-const pageNames = {
-  "/overview": "Overview",
-  "/attendance": "Attendance",
-  "/history": "Work History",
-  "/analytics": "Analytics",
-  "/settings": "Settings",
-};
-
-function Topbar() {
-  const location = useLocation();
-
-  const currentPage =
-    pageNames[location.pathname] || "Overview";
-
-  const currentDate = new Intl.DateTimeFormat("en-US", {
+function Topbar({ settings, currentPage, now }) {
+  const currentDate = new Intl.DateTimeFormat("en-IN", {
     weekday: "long",
-    month: "long",
     day: "numeric",
+    month: "long",
     year: "numeric",
-  }).format(new Date());
+  }).format(new Date(now));
+
+  const initials = settings.name
+    .split(" ")
+    .map((word) => word[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+  const greeting =
+    new Date(now).getHours() < 12
+      ? "Good morning"
+      : new Date(now).getHours() < 17
+        ? "Good afternoon"
+        : "Good evening";
 
   return (
     <header className="topbar">
 
-      {/* Left Section */}
       <div className="topbar__left">
 
         <div className="topbar__breadcrumb">
@@ -37,32 +39,32 @@ function Topbar() {
           </span>
         </div>
 
-        <h1>{currentPage}</h1>
+        <h1>
+          {currentPage === "Overview"
+            ? `${greeting}, ${settings.name.split(" ")[0]}.`
+            : currentPage}
+        </h1>
 
       </div>
 
-      {/* Right Section */}
       <div className="topbar__right">
 
         <div className="topbar__date">
           <CalendarDays size={17} />
-
           <span>{currentDate}</span>
         </div>
 
-        <div className="topbar__divider"></div>
+        <div className="topbar__divider" />
 
         <div className="topbar__user">
-
           <div className="profile-avatar profile-avatar--top">
-            MR
+            {initials}
           </div>
 
           <div className="topbar__user-info">
-            <span>Mandar Rane</span>
-            <small>Personal Workspace</small>
+            <span>{settings.name}</span>
+            <small>{settings.role}</small>
           </div>
-
         </div>
 
       </div>

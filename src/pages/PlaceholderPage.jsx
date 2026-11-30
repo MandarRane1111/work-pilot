@@ -1,9 +1,9 @@
 
 import {
   Clock,
-  History,
   ChartNoAxesCombined,
   Settings,
+  Target,
 } from "lucide-react";
 
 import "./page.css";
@@ -13,13 +13,13 @@ const pageDetails = {
     icon: Clock,
     description: "Manage your daily check-in and check-out.",
   },
-  "Work History": {
-    icon: History,
-    description: "Review your previous working sessions.",
-  },
   Analytics: {
     icon: ChartNoAxesCombined,
     description: "Understand your working patterns and progress.",
+  },
+  Goals: {
+    icon: Target,
+    description: "Set and monitor your daily, weekly and monthly work targets.",
   },
   Settings: {
     icon: Settings,
@@ -28,12 +28,11 @@ const pageDetails = {
 };
 
 function PlaceholderPage({ title }) {
-  const details = pageDetails[title];
+  const details = pageDetails[title] || pageDetails.Overview;
   const Icon = details.icon;
 
   return (
     <div className="page-container">
-
       <div className="page-heading">
         <div>
           <p className="page-eyebrow">
@@ -49,7 +48,6 @@ function PlaceholderPage({ title }) {
       </div>
 
       <section className="placeholder-panel">
-
         <div className="placeholder-icon">
           <Icon size={26} strokeWidth={1.5} />
         </div>
@@ -60,9 +58,7 @@ function PlaceholderPage({ title }) {
           This section will be implemented
           in an upcoming development step.
         </p>
-
       </section>
-
     </div>
   );
 }

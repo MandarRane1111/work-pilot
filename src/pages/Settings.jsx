@@ -114,23 +114,42 @@ function Settings() {
   }
 
   // JSON BACKUP
-  function exportJSON() {
-    const backup = {
-      app: "WorkPilot",
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      settings,
-      sessions,
-    };
+  
+function exportJSON() {
+  let tasks = [];
 
-    downloadFile(
-      JSON.stringify(backup, null, 2),
-      `${backupName}.json`,
-      "application/json"
+  try {
+    const savedTasks = JSON.parse(
+      localStorage.getItem("workpilot.dailyTasks.v1") || "[]"
     );
 
-    showFeedback("success", "Your JSON backup has been downloaded.");
+    tasks = Array.isArray(savedTasks) ? savedTasks : [];
+  } catch {
+    showFeedback("error", "Unable to read saved To-do records.");
+    return;
   }
+
+  const backup = {
+    app: "WorkPilot",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    settings,
+    sessions,
+    tasks,
+  };
+
+  downloadFile(
+    JSON.stringify(backup, null, 2),
+    `${backupName}.json`,
+    "application/json"
+  );
+
+  showFeedback(
+    "success",
+    "Your WorkPilot backup, including To-do records, has been downloaded."
+  );
+}
+
 
   // CSV EXPORT
   function exportCSV() {
@@ -186,137 +205,247 @@ function Settings() {
   }
 
   // JSON RESTORE
-  async function importBackup(event) {
-    const file = event.target.files?.[0];
+  
+async function importBackup(event) {
+  const file = event.target.files?.[0];
 
-    if (!file) return;
+  if (!file) return;
 
-    try {
-      if (file.size > 5 * 1024 * 1024) {
-        throw new Error("Backup file must be smaller than 5 MB.");
-      }
+  try {
+    if (file.size > 5 * 1024 * 1024) {
+      throw new Error("Backup file must be smaller than 5 MB.");
+    }
 
-      const backup = JSON.parse(await file.text());
+    const backup = JSON.parse(await file.text());
 
+    if (
+      backup?.app !== "WorkPilot" ||
+      backup?.version !== 1 ||
+      !Array.isArray(backup.sessions)
+    ) {
+      throw new Error("Invalid WorkPilot backup file.");
+    }
+
+    // Validate work sessions
+    const ids = new Set();
+
+    const importedSessions = backup.sessions.map((session) => {
       if (
-        backup?.app !== "WorkPilot" ||
-        backup?.version !== 1 ||
-        !Array.isArray(backup.sessions)
+        !session ||
+        typeof session.id !== "string" ||
+        !session.id ||
+        typeof session.checkIn !== "string"
       ) {
-        throw new Error("Invalid WorkPilot backup file.");
+        throw new Error("Backup contains an invalid session.");
       }
 
-      const ids = new Set();
+      const start = Date.parse(session.checkIn);
 
-      const importedSessions = backup.sessions.map((session) => {
+      if (!Number.isFinite(start)) {
+        throw new Error("Invalid check-in timestamp.");
+      }
+
+      let checkOut = null;
+
+      if (session.checkOut !== null) {
         if (
-          !session ||
-          typeof session.id !== "string" ||
-          !session.id ||
-          typeof session.checkIn !== "string"
+          typeof session.checkOut !== "string" ||
+          !Number.isFinite(Date.parse(session.checkOut)) ||
+          Date.parse(session.checkOut) <= start
         ) {
-          throw new Error("Backup contains an invalid session.");
+          throw new Error("Invalid check-out timestamp.");
         }
 
-        const start = Date.parse(session.checkIn);
+        checkOut = new Date(session.checkOut).toISOString();
+      }
 
-        if (!Number.isFinite(start)) {
-          throw new Error("Invalid check-in timestamp.");
+      if (ids.has(session.id)) {
+        throw new Error("Duplicate session IDs found in backup.");
+      }
+
+      ids.add(session.id);
+
+      return {
+        id: session.id,
+        checkIn: new Date(start).toISOString(),
+        checkOut,
+      };
+    });
+
+    // Prevent multiple active sessions
+    const activeCount = importedSessions.filter(
+      (session) => !session.checkOut
+    ).length;
+
+    if (activeCount > 1) {
+      throw new Error("Backup contains multiple active sessions.");
+    }
+
+    // Validate To-do records
+    let importedTasks = [];
+
+    if (Object.prototype.hasOwnProperty.call(backup, "tasks")) {
+      if (!Array.isArray(backup.tasks)) {
+        throw new Error("Invalid To-do records in backup.");
+      }
+
+      const taskIds = new Set();
+
+      importedTasks = backup.tasks.map((task) => {
+        if (
+          !task ||
+          typeof task.id !== "string" ||
+          !task.id ||
+          typeof task.date !== "string" ||
+          typeof task.title !== "string" ||
+          !task.title.trim() ||
+          typeof task.completed !== "boolean"
+        ) {
+          throw new Error("Invalid task record found in backup.");
         }
 
-        let checkOut = null;
+        const [year, month, day] = task.date.split("-").map(Number);
+        const parsedDate = new Date(year, month - 1, day);
 
-        if (session.checkOut !== null) {
-          if (
-            typeof session.checkOut !== "string" ||
-            !Number.isFinite(Date.parse(session.checkOut)) ||
-            Date.parse(session.checkOut) < start
-          ) {
-            throw new Error("Invalid check-out timestamp.");
-          }
-
-          checkOut = new Date(session.checkOut).toISOString();
+        if (
+          !/^\d{4}-\d{2}-\d{2}$/.test(task.date) ||
+          parsedDate.getFullYear() !== year ||
+          parsedDate.getMonth() !== month - 1 ||
+          parsedDate.getDate() !== day
+        ) {
+          throw new Error("Invalid task date in backup.");
         }
 
-        if (ids.has(session.id)) {
-          throw new Error("Duplicate session IDs found in backup.");
+        if (taskIds.has(task.id)) {
+          throw new Error("Duplicate task IDs found in backup.");
         }
 
-        ids.add(session.id);
+        taskIds.add(task.id);
+
+        const priorities = ["High", "Medium", "Low"];
+
+        const categories = [
+          "Development",
+          "Meetings",
+          "Bug Fixes",
+          "Testing",
+          "Documentation",
+          "Other",
+        ];
 
         return {
-          id: session.id,
-          checkIn: new Date(start).toISOString(),
-          checkOut,
+          ...task,
+          title: task.title.trim(),
+          priority: priorities.includes(task.priority)
+            ? task.priority
+            : "Medium",
+          category: categories.includes(task.category)
+            ? task.category
+            : "Other",
+          dueTime:
+            typeof task.dueTime === "string" &&
+            /^([01]\d|2[0-3]):[0-5]\d$/.test(task.dueTime)
+              ? task.dueTime
+              : "",
         };
       });
+    } else {
+      // Older backups without To-do records preserve existing tasks.
+      try {
+        const currentTasks = JSON.parse(
+          localStorage.getItem("workpilot.dailyTasks.v1") || "[]"
+        );
 
-      const activeCount = importedSessions.filter(
-        (session) => !session.checkOut
-      ).length;
-
-      if (activeCount > 1) {
-        throw new Error("Backup contains multiple active sessions.");
+        importedTasks = Array.isArray(currentTasks)
+          ? currentTasks
+          : [];
+      } catch {
+        importedTasks = [];
       }
-
-      const confirmed = window.confirm(
-        `Restore ${importedSessions.length} work sessions?\n\nExisting attendance records will be replaced. Export your current records first if you need a backup.`
-      );
-
-      if (!confirmed) return;
-
-      setSessions(importedSessions);
-
-      if (backup.settings && typeof backup.settings === "object") {
-        const importedSettings = {
-          ...settings,
-          name:
-            typeof backup.settings.name === "string"
-              ? backup.settings.name
-              : settings.name,
-          role:
-            typeof backup.settings.role === "string"
-              ? backup.settings.role
-              : settings.role,
-          dailyTargetHours: Number.isFinite(Number(backup.settings.dailyTargetHours))
-            && Number(backup.settings.dailyTargetHours) > 0
-            && Number(backup.settings.dailyTargetHours) <= 24
-              ? Number(backup.settings.dailyTargetHours)
-              : settings.dailyTargetHours,
-          weeklyTargetHours: Number.isFinite(Number(backup.settings.weeklyTargetHours))
-            && Number(backup.settings.weeklyTargetHours) > 0
-            && Number(backup.settings.weeklyTargetHours) <= 168
-              ? Number(backup.settings.weeklyTargetHours)
-              : settings.weeklyTargetHours,
-          monthlyTargetHours: Number.isFinite(Number(backup.settings.monthlyTargetHours))
-            && Number(backup.settings.monthlyTargetHours) > 0
-            && Number(backup.settings.monthlyTargetHours) <= 744
-              ? Number(backup.settings.monthlyTargetHours)
-              : settings.monthlyTargetHours,
-        };
-
-        setSettings(importedSettings);
-
-        setDraft({
-          name: importedSettings.name,
-          role: importedSettings.role,
-          dailyTargetHours: importedSettings.dailyTargetHours,
-          weeklyTargetHours: importedSettings.weeklyTargetHours,
-          monthlyTargetHours: importedSettings.monthlyTargetHours,
-        });
-      }
-
-      showFeedback(
-        "success",
-        `${importedSessions.length} work sessions restored successfully.`
-      );
-
-    } catch (error) {
-      showFeedback("error", error.message || "Unable to restore backup.");
-    } finally {
-      event.target.value = "";
     }
+
+    // Confirmation
+    const confirmed = window.confirm(
+      `Restore ${importedSessions.length} work sessions and ${importedTasks.length} tasks?\n\nExisting attendance and To-do records will be replaced. Export your current backup first.`
+    );
+
+    if (!confirmed) return;
+
+    // Save tasks before changing application state.
+    localStorage.setItem(
+      "workpilot.dailyTasks.v1",
+      JSON.stringify(importedTasks)
+    );
+
+    setSessions(importedSessions);
+
+    // Restore settings
+    if (
+      backup.settings &&
+      typeof backup.settings === "object" &&
+      !Array.isArray(backup.settings)
+    ) {
+      const importedSettings = {
+        ...settings,
+
+        name:
+          typeof backup.settings.name === "string"
+            ? backup.settings.name
+            : settings.name,
+
+        role:
+          typeof backup.settings.role === "string"
+            ? backup.settings.role
+            : settings.role,
+
+        dailyTargetHours:
+          Number.isFinite(Number(backup.settings.dailyTargetHours)) &&
+          Number(backup.settings.dailyTargetHours) > 0 &&
+          Number(backup.settings.dailyTargetHours) <= 24
+            ? Number(backup.settings.dailyTargetHours)
+            : settings.dailyTargetHours,
+
+        weeklyTargetHours:
+          Number.isFinite(Number(backup.settings.weeklyTargetHours)) &&
+          Number(backup.settings.weeklyTargetHours) > 0 &&
+          Number(backup.settings.weeklyTargetHours) <= 168
+            ? Number(backup.settings.weeklyTargetHours)
+            : settings.weeklyTargetHours,
+
+        monthlyTargetHours:
+          Number.isFinite(Number(backup.settings.monthlyTargetHours)) &&
+          Number(backup.settings.monthlyTargetHours) > 0 &&
+          Number(backup.settings.monthlyTargetHours) <= 744
+            ? Number(backup.settings.monthlyTargetHours)
+            : settings.monthlyTargetHours,
+      };
+
+      setSettings(importedSettings);
+
+      setDraft({
+        name: importedSettings.name,
+        role: importedSettings.role,
+        dailyTargetHours: importedSettings.dailyTargetHours,
+        weeklyTargetHours: importedSettings.weeklyTargetHours,
+        monthlyTargetHours: importedSettings.monthlyTargetHours,
+      });
+    }
+
+    showFeedback(
+      "success",
+      `Restored ${importedSessions.length} sessions and ${importedTasks.length} tasks successfully.`
+    );
+
+  } catch (error) {
+    showFeedback(
+      "error",
+      error.message || "Unable to restore backup."
+    );
+  } finally {
+    event.target.value = "";
   }
+}
+
 
   // CLEAR RECORDS
   function clearAttendance() {

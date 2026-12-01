@@ -1,9 +1,16 @@
 
-import { useMemo } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { useOutletContext } from "react-router-dom";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 
 import {
+  ListTodo,
+  Plus,
+  Circle,
+  Trash2,
+  Pencil,
+  Save,
+  X,
   Target,
   Flame,
   Trophy,
@@ -66,8 +73,172 @@ function percentage(value, target) {
     : 0;
 }
 
+
+const TASKS_STORAGE_KEY = "workpilot.dailyTasks.v1";
+
+function getLocalDateKey(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+function loadSavedTasks() {
+  try {
+    const saved = localStorage.getItem(TASKS_STORAGE_KEY);
+    if (!saved) return [];
+
+    const parsed = JSON.parse(saved);
+    if (!Array.isArray(parsed)) return [];
+
+    return parsed.filter(
+      (task) =>
+        task &&
+        typeof task.id === "string" &&
+        typeof task.date === "string" &&
+        typeof task.title === "string" &&
+        typeof task.completed === "boolean"
+    );
+  } catch {
+    return [];
+  }
+}
+
+function createTaskId() {
+  return globalThis.crypto?.randomUUID?.() ??
+    `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+
 function Goals() {
   const { sessions, settings, now } = useOutletContext();
+
+
+const [taskRecords, setTaskRecords] = useState(loadSavedTasks);
+
+const [selectedTaskDate, setSelectedTaskDate] = useState(
+  () => getLocalDateKey()
+);
+
+const [newTaskTitle, setNewTaskTitle] = useState("");
+const [newTaskPriority, setNewTaskPriority] = useState("Medium");
+const [newTaskCategory, setNewTaskCategory] = useState("Development");
+const [newTaskDueTime, setNewTaskDueTime] = useState("");
+
+const [taskFilter, setTaskFilter] = useState("all");
+
+const [editingTaskId, setEditingTaskId] = useState(null);
+const [editingTitle, setEditingTitle] = useState("");
+
+// Automatically persist every task change.
+useEffect(() => {
+  try {
+    localStorage.setItem(
+      TASKS_STORAGE_KEY,
+      JSON.stringify(taskRecords)
+    );
+  } catch (error) {
+    console.error("Unable to save daily tasks:", error);
+  }
+}, [taskRecords]);
+
+// Tasks belonging to the selected date.
+const selectedDayTasks = taskRecords.filter(
+  (task) => task.date === selectedTaskDate
+);
+
+const completedTasks = selectedDayTasks.filter(
+  (task) => task.completed
+);
+
+const pendingTasks = selectedDayTasks.filter(
+  (task) => !task.completed
+);
+
+const filteredTasks = selectedDayTasks.filter((task) => {
+  if (taskFilter === "completed") return task.completed;
+  if (taskFilter === "pending") return !task.completed;
+  return true;
+});
+
+const taskProgress = selectedDayTasks.length
+  ? Math.round(
+      (completedTasks.length / selectedDayTasks.length) * 100
+    )
+  : 0;
+
+function addTask(event) {
+  event.preventDefault();
+
+  const title = newTaskTitle.trim();
+  if (!title) return;
+
+  const task = {
+    id: createTaskId(),
+    date: selectedTaskDate,
+    title,
+    priority: newTaskPriority,
+    category: newTaskCategory,
+    dueTime: newTaskDueTime,
+    completed: false,
+    createdAt: new Date().toISOString(),
+    completedAt: null,
+  };
+
+  setTaskRecords((current) => [...current, task]);
+
+  setNewTaskTitle("");
+  setNewTaskDueTime("");
+}
+
+function toggleTask(taskId) {
+  setTaskRecords((current) =>
+    current.map((task) =>
+      task.id === taskId
+        ? {
+            ...task,
+            completed: !task.completed,
+            completedAt: task.completed
+              ? null
+              : new Date().toISOString(),
+          }
+        : task
+    )
+  );
+}
+
+function deleteTask(taskId) {
+  setTaskRecords((current) =>
+    current.filter((task) => task.id !== taskId)
+  );
+
+  if (editingTaskId === taskId) {
+    setEditingTaskId(null);
+  }
+}
+
+function startEditing(task) {
+  setEditingTaskId(task.id);
+  setEditingTitle(task.title);
+}
+
+function saveEditedTask(taskId) {
+  const title = editingTitle.trim();
+  if (!title) return;
+
+  setTaskRecords((current) =>
+    current.map((task) =>
+      task.id === taskId
+        ? { ...task, title }
+        : task
+    )
+  );
+
+  setEditingTaskId(null);
+  setEditingTitle("");
+}
+
 
   const dailyTarget = Number(settings.dailyTargetHours) || 8;
   const weeklyTarget = Number(settings.weeklyTargetHours) || 40;
@@ -263,6 +434,341 @@ function Goals() {
         />
 
       </section>
+
+
+{/* =====================================
+    DAILY TO-DO MANAGER
+===================================== */}
+
+<section className="todo-manager">
+
+  <div className="todo-header">
+
+    <div>
+      <p className="dashboard-eyebrow">
+        DAILY TASK MANAGEMENT
+      </p>
+
+      <h3>
+        <ListTodo size={21} />
+        Your To-do List
+      </h3>
+
+      <p>
+        Plan your work, stay organized and keep track of your achievements.
+      </p>
+    </div>
+
+    <div className="todo-date-selector">
+      <CalendarDays size={17} />
+
+      <input
+        type="date"
+        value={selectedTaskDate}
+        onChange={(event) => {
+          setSelectedTaskDate(event.target.value);
+          setTaskFilter("all");
+        }}
+        aria-label="Select task date"
+      />
+    </div>
+
+  </div>
+
+  {/* DAILY SUMMARY */}
+
+  <div className="todo-summary">
+
+    <div>
+      <span>TOTAL TASKS</span>
+      <strong>{selectedDayTasks.length}</strong>
+    </div>
+
+    <div>
+      <span>COMPLETED</span>
+      <strong className="todo-completed-count">
+        {completedTasks.length}
+      </strong>
+    </div>
+
+    <div>
+      <span>PENDING</span>
+      <strong className="todo-pending-count">
+        {pendingTasks.length}
+      </strong>
+    </div>
+
+    <div>
+      <span>COMPLETION</span>
+      <strong>{taskProgress}%</strong>
+    </div>
+
+  </div>
+
+  {/* PROGRESS */}
+
+  <div className="todo-progress">
+
+    <div className="todo-progress-track">
+      <motion.div
+        className="todo-progress-fill"
+        initial={false}
+        animate={{ width: `${taskProgress}%` }}
+        transition={{ duration: 0.5 }}
+      />
+    </div>
+
+    <div className="todo-progress-label">
+      <span>
+        {completedTasks.length} of {selectedDayTasks.length} tasks completed
+      </span>
+
+      <span>{taskProgress}%</span>
+    </div>
+
+  </div>
+
+  {/* ADD TASK */}
+
+  <form className="todo-add-form" onSubmit={addTask}>
+
+    <div className="todo-add-title">
+      <input
+        type="text"
+        placeholder="What do you need to accomplish?"
+        value={newTaskTitle}
+        onChange={(event) => setNewTaskTitle(event.target.value)}
+        maxLength={150}
+        required
+      />
+    </div>
+
+    <div className="todo-add-options">
+
+      <select
+        value={newTaskPriority}
+        onChange={(event) => setNewTaskPriority(event.target.value)}
+      >
+        <option value="High">High Priority</option>
+        <option value="Medium">Medium Priority</option>
+        <option value="Low">Low Priority</option>
+      </select>
+
+      <select
+        value={newTaskCategory}
+        onChange={(event) => setNewTaskCategory(event.target.value)}
+      >
+        <option value="Development">Development</option>
+        <option value="Meetings">Meetings</option>
+        <option value="Bug Fixes">Bug Fixes</option>
+        <option value="Testing">Testing</option>
+        <option value="Documentation">Documentation</option>
+        <option value="Other">Other</option>
+      </select>
+
+      <input
+        type="time"
+        value={newTaskDueTime}
+        onChange={(event) => setNewTaskDueTime(event.target.value)}
+        aria-label="Task deadline"
+      />
+
+      <button
+        type="submit"
+        className="todo-add-button"
+        disabled={!newTaskTitle.trim()}
+      >
+        <Plus size={17} />
+        Add Task
+      </button>
+
+    </div>
+
+  </form>
+
+  {/* TASK FILTERS */}
+
+  <div className="todo-list-header">
+
+    <div>
+      <h4>Daily tasks</h4>
+      <span>
+        {new Date(`${selectedTaskDate}T00:00:00`).toLocaleDateString(
+          "en-IN",
+          { day: "numeric", month: "long", year: "numeric" }
+        )}
+      </span>
+    </div>
+
+    <div className="todo-filters">
+      {[
+        { value: "all", label: "All" },
+        { value: "pending", label: "Pending" },
+        { value: "completed", label: "Completed" },
+      ].map((filter) => (
+        <button
+          key={filter.value}
+          type="button"
+          className={taskFilter === filter.value ? "active" : ""}
+          onClick={() => setTaskFilter(filter.value)}
+        >
+          {filter.label}
+        </button>
+      ))}
+    </div>
+
+  </div>
+
+  {/* TASK RECORDS */}
+
+  <div className="todo-task-list">
+
+    <AnimatePresence mode="popLayout">
+
+      {filteredTasks.map((task) => (
+        <motion.div
+          key={task.id}
+          className={`todo-task-item ${task.completed ? "todo-task-item--completed" : ""}`}
+          layout
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, x: 15 }}
+          transition={{ duration: 0.2 }}
+        >
+
+          <button
+            type="button"
+            className="todo-check-button"
+            onClick={() => toggleTask(task.id)}
+            title={task.completed ? "Mark pending" : "Mark completed"}
+          >
+            {task.completed
+              ? <CheckCircle2 size={21} />
+              : <Circle size={21} />}
+          </button>
+
+          <div className="todo-task-content">
+
+            {editingTaskId === task.id ? (
+
+              <form
+                className="todo-edit-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  saveEditedTask(task.id);
+                }}
+              >
+                <input
+                  autoFocus
+                  value={editingTitle}
+                  onChange={(event) => setEditingTitle(event.target.value)}
+                  maxLength={150}
+                  required
+                />
+
+                <button type="submit" title="Save">
+                  <Save size={16} />
+                </button>
+
+                <button
+                  type="button"
+                  title="Cancel"
+                  onClick={() => setEditingTaskId(null)}
+                >
+                  <X size={16} />
+                </button>
+
+              </form>
+
+            ) : (
+
+              <>
+                <strong>{task.title}</strong>
+
+                <div className="todo-task-meta">
+
+                  <span>{task.category}</span>
+
+                  <span className={`todo-priority todo-priority--${task.priority.toLowerCase()}`}>
+                    {task.priority}
+                  </span>
+
+                  {task.dueTime && (
+                    <span className="todo-due-time">
+                      <Clock3 size={12} />
+                      {task.dueTime}
+                    </span>
+                  )}
+
+                </div>
+              </>
+
+            )}
+
+          </div>
+
+          {editingTaskId !== task.id && (
+            <div className="todo-task-actions">
+
+              <button
+                type="button"
+                title="Edit task"
+                onClick={() => startEditing(task)}
+              >
+                <Pencil size={15} />
+              </button>
+
+              <button
+                type="button"
+                title="Delete task"
+                onClick={() => deleteTask(task.id)}
+              >
+                <Trash2 size={15} />
+              </button>
+
+            </div>
+          )}
+
+        </motion.div>
+      ))}
+
+    </AnimatePresence>
+
+    {filteredTasks.length === 0 && (
+
+      <div className="todo-empty">
+
+        <ListTodo size={31} />
+
+        <strong>
+          {selectedDayTasks.length === 0
+            ? "No tasks planned for this date."
+            : "No tasks in this filter."}
+        </strong>
+
+        <span>
+          {selectedDayTasks.length === 0
+            ? "Add your first task above to get started."
+            : "Try selecting another task filter."}
+        </span>
+
+      </div>
+
+    )}
+
+  </div>
+
+  <div className="todo-footer">
+    <span>
+      <CheckCircle2 size={14} />
+      Your daily task records are saved automatically.
+    </span>
+
+    <span>LOCAL STORAGE</span>
+  </div>
+
+</section>
+
 
       {/* DAILY CHECKPOINTS */}
 
